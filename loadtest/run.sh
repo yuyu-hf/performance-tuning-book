@@ -66,6 +66,9 @@ psql "postgres://app:app@127.0.0.1:5432/app?sslmode=disable" -v ON_ERROR_STOP=1 
 echo "Applying backend/db/ch04/create_user_coins.sql..."
 psql "postgres://app:app@127.0.0.1:5432/app?sslmode=disable" -v ON_ERROR_STOP=1 -f "$ROOT/backend/db/ch04/create_user_coins.sql"
 
+echo "Applying backend/db/ch04/add_coin_histories_user_id.sql..."
+psql "postgres://app:app@127.0.0.1:5432/app?sslmode=disable" -v ON_ERROR_STOP=1 -f "$ROOT/backend/db/ch04/add_coin_histories_user_id.sql"
+
 echo "Waiting for replica to catch up..."
 caught_up=0
 for _ in $(seq 1 120); do

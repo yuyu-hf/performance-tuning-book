@@ -688,10 +688,10 @@ func PostGachaStart(c *echo.Context) error {
 
 		var coinHistoryID int
 		if err := tx.QueryRowxContext(ctx, `
-			INSERT INTO coin_histories (coin, event, exchanged_at)
-			VALUES ($1, 'gacha_draw', $2)
+			INSERT INTO coin_histories (user_id, coin, event, exchanged_at)
+			VALUES ($1, $2, 'gacha_draw', $3)
 			RETURNING id
-		`, gacha.DrawCoin, drawnAt).Scan(&coinHistoryID); err != nil {
+		`, user.ID, gacha.DrawCoin, drawnAt).Scan(&coinHistoryID); err != nil {
 			return echo.NewHTTPError(http.StatusInternalServerError, "internal server error")
 		}
 
@@ -925,10 +925,10 @@ func PostGachaResultsRefund(c *echo.Context) error {
 	var coinHistoryID int
 	exchangedAt := time.Now()
 	if err := tx.QueryRowxContext(ctx, `
-		INSERT INTO coin_histories (coin, event, exchanged_at)
-		VALUES ($1, 'goods_exchange', $2)
+		INSERT INTO coin_histories (user_id, coin, event, exchanged_at)
+		VALUES ($1, $2, 'goods_exchange', $3)
 		RETURNING id
-	`, totalExchangeableCoin, exchangedAt).Scan(&coinHistoryID); err != nil {
+	`, user.ID, totalExchangeableCoin, exchangedAt).Scan(&coinHistoryID); err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "internal server error")
 	}
 
@@ -1001,10 +1001,10 @@ func PostCharge(c *echo.Context) error {
 
 	var coinHistoryID int
 	if err := tx.QueryRowxContext(ctx, `
-		INSERT INTO coin_histories (coin, event, exchanged_at)
-		VALUES ($1, 'charge', $2)
+		INSERT INTO coin_histories (user_id, coin, event, exchanged_at)
+		VALUES ($1, $2, 'charge', $3)
 		RETURNING id
-	`, reqBody.Amount, time.Now()).Scan(&coinHistoryID); err != nil {
+	`, user.ID, reqBody.Amount, time.Now()).Scan(&coinHistoryID); err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "internal server error")
 	}
 
@@ -1106,25 +1106,8 @@ func GetCoinHistories(c *echo.Context) error {
 	var totalCoinHistoriesNum int
 	if err := dbReplica.GetContext(ctx, &totalCoinHistoriesNum, `
 		SELECT COUNT(*)::int
-		FROM (
-			SELECT ch.id, ch.coin, ch.event, ch.exchanged_at
-			FROM coin_histories ch
-			INNER JOIN charges_coin_histories cch ON cch.coin_history_id = ch.id
-			INNER JOIN charges c ON c.id = cch.charge_id
-			WHERE c.user_id = $1
-			UNION ALL
-			SELECT ch.id, ch.coin, ch.event, ch.exchanged_at
-			FROM coin_histories ch
-			INNER JOIN gacha_results_coin_histories grch ON grch.coin_history_id = ch.id
-			INNER JOIN gacha_results gr ON gr.id = grch.gacha_result_id
-			WHERE gr.user_id = $1
-			UNION ALL
-			SELECT ch.id, ch.coin, ch.event, ch.exchanged_at
-			FROM coin_histories ch
-			INNER JOIN gacha_result_exchange_coin_histories grech ON grech.coin_history_id = ch.id
-			INNER JOIN gacha_results gr ON gr.id = grech.gacha_result_id
-			WHERE gr.user_id = $1
-		) AS user_coin_histories
+		FROM coin_histories
+		WHERE user_id = $1
 	`, user.ID); err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "internal server error")
 	}
@@ -1132,25 +1115,8 @@ func GetCoinHistories(c *echo.Context) error {
 	rows := make([]dbRowForGetCoinHistories, 0)
 	if err := dbReplica.SelectContext(ctx, &rows, `
 		SELECT coin, event, exchanged_at
-		FROM (
-			SELECT ch.id, ch.coin, ch.event, ch.exchanged_at
-			FROM coin_histories ch
-			INNER JOIN charges_coin_histories cch ON cch.coin_history_id = ch.id
-			INNER JOIN charges c ON c.id = cch.charge_id
-			WHERE c.user_id = $1
-			UNION ALL
-			SELECT ch.id, ch.coin, ch.event, ch.exchanged_at
-			FROM coin_histories ch
-			INNER JOIN gacha_results_coin_histories grch ON grch.coin_history_id = ch.id
-			INNER JOIN gacha_results gr ON gr.id = grch.gacha_result_id
-			WHERE gr.user_id = $1
-			UNION ALL
-			SELECT ch.id, ch.coin, ch.event, ch.exchanged_at
-			FROM coin_histories ch
-			INNER JOIN gacha_result_exchange_coin_histories grech ON grech.coin_history_id = ch.id
-			INNER JOIN gacha_results gr ON gr.id = grech.gacha_result_id
-			WHERE gr.user_id = $1
-		) AS user_coin_histories
+		FROM coin_histories
+		WHERE user_id = $1
 		ORDER BY id DESC
 		LIMIT $2 OFFSET $3
 	`, user.ID, limit, offset); err != nil {
