@@ -603,39 +603,20 @@ func PostGachaStart(c *echo.Context) error {
 
 	coinNeeded := drawCount * gacha.DrawCoin
 
-	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1::bigint)`, user.ID); err != nil {
-		return echo.NewHTTPError(http.StatusInternalServerError, "internal server error")
-	}
 	var coinBalance int
 	if err := tx.GetContext(ctx, &coinBalance, `
-		SELECT COALESCE(SUM(
-			CASE coin_histories.event
-				WHEN 'charge' THEN coin_histories.coin
-				WHEN 'goods_exchange' THEN coin_histories.coin
-				WHEN 'gacha_draw' THEN -coin_histories.coin
-				ELSE 0
-			END
-		), 0)::int
-		FROM coin_histories
-		WHERE coin_histories.id IN (
-			SELECT cch.coin_history_id
-			FROM charges_coin_histories cch
-			INNER JOIN charges c ON c.id = cch.charge_id
-			WHERE c.user_id = $1
-			UNION
-			SELECT grch.coin_history_id
-			FROM gacha_results_coin_histories grch
-			INNER JOIN gacha_results gr ON gr.id = grch.gacha_result_id
-			WHERE gr.user_id = $1
-			UNION
-			SELECT grech.coin_history_id
-			FROM gacha_result_exchange_coin_histories grech
-			INNER JOIN gacha_results gr ON gr.id = grech.gacha_result_id
-			WHERE gr.user_id = $1
-		)
+		SELECT coins
+		FROM user_coins
+		WHERE user_id = $1
+		FOR UPDATE
 	`, user.ID); err != nil {
-		return echo.NewHTTPError(http.StatusInternalServerError, "internal server error")
+		if errors.Is(err, sql.ErrNoRows) {
+			coinBalance = 0
+		} else {
+			return echo.NewHTTPError(http.StatusInternalServerError, "internal server error")
+		}
 	}
+
 	if coinBalance < coinNeeded {
 		return echo.NewHTTPError(http.StatusBadRequest, "insufficient coins")
 	}
@@ -706,6 +687,14 @@ func PostGachaStart(c *echo.Context) error {
 			ExchangeableCoin: goodsElem.ExchangeableCoin,
 			Prize:            goodsElem.Prize,
 		}
+	}
+
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE user_coins
+		SET coins = coins - $2
+		WHERE user_id = $1
+	`, user.ID, coinNeeded); err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, "internal server error")
 	}
 
 	if err := tx.Commit(); err != nil {
@@ -930,6 +919,15 @@ func PostGachaResultsRefund(c *echo.Context) error {
 		}
 	}
 
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO user_coins (user_id, coins)
+		VALUES ($1, $2)
+		ON CONFLICT (user_id) DO UPDATE
+		SET coins = user_coins.coins + EXCLUDED.coins
+	`, user.ID, totalExchangeableCoin); err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, "internal server error")
+	}
+
 	if err := tx.Commit(); err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "internal server error")
 	}
@@ -988,6 +986,15 @@ func PostCharge(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusInternalServerError, "internal server error")
 	}
 
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO user_coins (user_id, coins)
+		VALUES ($1, $2)
+		ON CONFLICT (user_id) DO UPDATE
+		SET coins = user_coins.coins + EXCLUDED.coins
+	`, user.ID, reqBody.Amount); err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, "internal server error")
+	}
+
 	if err := tx.Commit(); err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "internal server error")
 	}
@@ -1010,31 +1017,7 @@ func GetProfile(c *echo.Context) error {
 
 	var coinBalance int
 	if err := db.GetContext(ctx, &coinBalance, `
-		SELECT COALESCE(SUM(
-			CASE coin_histories.event
-				WHEN 'charge' THEN coin_histories.coin
-				WHEN 'goods_exchange' THEN coin_histories.coin
-				WHEN 'gacha_draw' THEN -coin_histories.coin
-				ELSE 0
-			END
-		), 0)::int
-		FROM coin_histories
-		WHERE coin_histories.id IN (
-			SELECT cch.coin_history_id
-			FROM charges_coin_histories cch
-			INNER JOIN charges c ON c.id = cch.charge_id
-			WHERE c.user_id = $1
-			UNION
-			SELECT grch.coin_history_id
-			FROM gacha_results_coin_histories grch
-			INNER JOIN gacha_results gr ON gr.id = grch.gacha_result_id
-			WHERE gr.user_id = $1
-			UNION
-			SELECT grech.coin_history_id
-			FROM gacha_result_exchange_coin_histories grech
-			INNER JOIN gacha_results gr ON gr.id = grech.gacha_result_id
-			WHERE gr.user_id = $1
-		)
+		SELECT COALESCE((SELECT coins FROM user_coins WHERE user_id = $1), 0)::int
 	`, user.ID); err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "internal server error")
 	}
