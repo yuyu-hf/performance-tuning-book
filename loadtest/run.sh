@@ -56,6 +56,9 @@ python3 "$DIR/generate_loadtest_seed.py"
 echo "Seeding from loadtest/seed.sql..."
 psql "postgres://app:app@127.0.0.1:5432/app?sslmode=disable" -v ON_ERROR_STOP=1 -f "$DIR/seed.sql"
 
+echo "Applying backend/db/ch04/create_index_for_gacha_results.sql..."
+psql "postgres://app:app@127.0.0.1:5432/app?sslmode=disable" -v ON_ERROR_STOP=1 -f "$ROOT/backend/db/ch04/create_index_for_gacha_results.sql"
+
 echo "Running k6..."
 "$DIR/run_only_loadtest.sh"
 

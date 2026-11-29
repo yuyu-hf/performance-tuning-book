@@ -244,20 +244,10 @@ func GetGachas(c *echo.Context) error {
 			g.is_featured,
 			g.released_at
 		FROM gachas g
-		LEFT JOIN (
-			SELECT gacha_id, COUNT(*)::int AS used_slots
-			FROM gacha_results
-			GROUP BY gacha_id
-		) gr ON gr.gacha_id = g.id
 		WHERE (
 			$1::text IS NULL
 			OR g.category_id = (SELECT id FROM gacha_categories WHERE name = $1)
 		)
-		ORDER BY
-			(g.slots - COALESCE(gr.used_slots, 0) <= 0) ASC,
-			((g.is_featured) AND (g.slots - COALESCE(gr.used_slots, 0) > 0)) DESC,
-			g.released_at DESC,
-			g.id
 	`, reqQuery.Category); err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "internal server error")
 	}
