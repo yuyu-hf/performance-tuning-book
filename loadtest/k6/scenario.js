@@ -6,7 +6,7 @@ import { Counter, Trend } from 'k6/metrics';
 // | 設定値 | 値 | 意味 |
 // | --- | --- | --- |
 // | run.start_users | 10 | 負荷試験の開始時に同時に操作するユーザー数 |
-// | run.target_users | 100 | 負荷試験の終了時に同時に操作するユーザー数 |
+// | run.target_users | 150 | 負荷試験の終了時に同時に操作するユーザー数 |
 // | run.duration_sec | 180 | 負荷試験の時間（秒） |
 // | run.max_vus | 3000 | 同時に動かせる仮想ユーザーの上限 |
 // | run.pre_allocated_vus | 500 | 最初に確保する仮想ユーザー |
@@ -27,7 +27,7 @@ import { Counter, Trend } from 'k6/metrics';
 const config = {
   run: {
     start_users: 10,
-    target_users: 100,
+    target_users: 150,
     duration_sec: 180,
     max_vus: 3000,
     pre_allocated_vus: 500,
