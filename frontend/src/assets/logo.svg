@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 48" role="img" aria-label="Gachasute">
+  <defs>
+    <linearGradient id="capTop" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0ea5e9"/>
+      <stop offset="100%" stop-color="#3b82f6"/>
+    </linearGradient>
+    <linearGradient id="logoType" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#2563eb"/>
+      <stop offset="100%" stop-color="#0ea5e9"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(2 4) scale(0.92)">
+    <path d="M24 4 C33 4 40 11 40 20 C40 29 33 36 24 36 C15 36 8 29 8 20 C8 11 15 4 24 4 Z" fill="url(#capTop)"/>
+    <path d="M8 20 C8 29 15 36 24 36 C33 36 40 29 40 20 L8 20 Z" fill="#fff" stroke="#dbeafe" stroke-width="1"/>
+    <path d="M24 14 L29 20 L24 27 L19 20 Z" fill="#fde68a" stroke="#f59e0b" stroke-width="1.2"/>
+  </g>
+  <text x="52" y="32" font-family="sans-serif" font-size="22" font-weight="800" fill="url(#logoType)">&#x30AC;&#x30C1;&#x30E3;&#x30B9;&#x30C6;</text>
+</svg>

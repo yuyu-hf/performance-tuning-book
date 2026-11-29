@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+DIR="$(cd "$(dirname "$0")" && pwd)"
+ROOT="$(cd "$DIR/.." && pwd)"
+cd "$ROOT"
+
+wait_pg() {
+  local url="$1"
+  for _ in $(seq 1 60); do
+    if psql "$url" -c "SELECT 1" >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 1
+  done
+  echo "postgres が起動しません: $url" >&2
+  return 1
+}
+
+stop_stack() {
+  docker compose -f compose.yaml down --remove-orphans 2>/dev/null || true
+}
+
+start_stack() {
+  stop_stack
+  docker compose -f compose.yaml up -d --wait postgres
+  wait_pg "postgres://app:app@127.0.0.1:5432/app?sslmode=disable"
+  echo "Building backend..."
+  docker compose -f compose.yaml build backend
+  docker compose -f compose.yaml up -d --no-deps --wait backend
+  for _ in $(seq 1 90); do
+    if curl -sf "http://127.0.0.1:8080/health" >/dev/null; then
+      return 0
+    fi
+    sleep 1
+  done
+  echo "backend health check failed: http://127.0.0.1:8080/health" >&2
+  return 1
+}
+
+trap stop_stack EXIT
+
+echo "Cleaning previous loadtest data..."
+"$DIR/cleanup.sh"
+
+echo "Starting load test stack..."
+start_stack
+
+echo "Creating loadtest/seed.sql..."
+python3 "$DIR/generate_loadtest_seed.py"
+echo "Seeding from loadtest/seed.sql..."
+psql "postgres://app:app@127.0.0.1:5432/app?sslmode=disable" -v ON_ERROR_STOP=1 -f "$DIR/seed.sql"
+
+echo "Running k6..."
+"$DIR/run_only_loadtest.sh"
+
+echo "Stopping load test stack..."
+stop_stack
+trap - EXIT

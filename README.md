@@ -1,0 +1,45 @@
+# performance-tuning-book
+
+[技術書典21](https://techbookfest.org/event/tbf21)で販売する同人誌「いっぬのパフォーマンスチューニング本」で使うサンプルアプリケーションを管理するリポジトリです。
+
+## Requirement
+
+- Git
+- Docker
+- Python 3
+- psql
+
+## Webアプリケーションを立ち上げる
+
+```sh
+$ docker compose up
+
+$ python3 loadtest/generate_loadtest_seed.py
+$ psql "postgres://app:app@127.0.0.1:5432/app?sslmode=disable" -f loadtest/seed.sql
+```
+
+## 負荷試験を実行する
+
+```sh
+$ ./loadtest/run.sh
+```
+
+このコマンドは次の順で進みます。
+
+ 1. 前回の負荷試験で残ったデータを消します
+ 2. ガチャステーションを起動します
+ 3. 負荷試験用のシードデータを投入します
+ 4. 最大100人のユーザーが決めた割合でユースケースを実行します
+ 5. 試験が終わったらガチャステーションを停止します
+
+負荷試験のみ実行する場合は次のコマンドを利用してください。
+
+```sh
+$ ./loadtest/run_only_loadtest.sh
+```
+
+結果は `loadtest/results/` に出力されます。
+
+## License
+
+[MIT](./LICENSE)

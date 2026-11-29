@@ -1,0 +1,580 @@
+openapi: 3.0.3
+info:
+  title: ガチャステーション バックエンドAPI
+  version: 1.0.0
+servers:
+  - url: http://localhost:8080
+
+tags:
+  - name: health
+  - name: auth
+  - name: gachas
+  - name: results
+  - name: coins
+  - name: users
+
+paths:
+  /auth/signup:
+    post:
+      operationId: postAuthSignup
+      tags: [auth]
+      summary: サインアップする
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AuthSignUpRequest"
+      responses:
+        "204": {}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+
+  /auth/signin:
+    post:
+      operationId: postAuthSignin
+      tags: [auth]
+      summary: サインインする
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AuthSignInRequest"
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthSignInResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /auth/signout:
+    post:
+      operationId: postAuthSignout
+      tags: [auth]
+      summary: サインアウトする
+      security:
+        - bearerAuth: []
+      responses:
+        "204": {}
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /health:
+    get:
+      operationId: getHealth
+      tags: [health]
+      summary: ヘルスチェック
+      responses:
+        "200": {}
+
+  /gachas:
+    get:
+      operationId: listGachas
+      tags: [gachas]
+      summary: ガチャ一覧を取得する
+      parameters:
+        - $ref: "#/components/parameters/CategoryQuery"
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListGachasResponse"
+
+  /gachas/{gacha_id}:
+    get:
+      operationId: getGacha
+      tags: [gachas]
+      summary: ガチャ詳細を取得する
+      parameters:
+        - $ref: "#/components/parameters/GachaIdPath"
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GachaDetail"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /gachas/{gacha_id}/start:
+    post:
+      operationId: postGachaStart
+      tags: [gachas]
+      summary: ガチャを引く
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/GachaIdPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GachaDrawRequest"
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GachaDrawBatchResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /gachas/results:
+    get:
+      operationId: getGachaResults
+      tags: [results]
+      summary: 獲得した景品の一覧を取得する
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/LimitQuery"
+        - $ref: "#/components/parameters/OffsetQuery"
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GachaResultsPage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /gachas/results/refund:
+    post:
+      operationId: postGachaResultsRefund
+      tags: [results]
+      summary: 獲得した景品をコインに交換する
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GachaRefundRequest"
+      responses:
+        "204": {}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /charge:
+    post:
+      operationId: postCharge
+      tags: [coins]
+      summary: コインをチャージする
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChargeRequest"
+      responses:
+        "204": {}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /profiles:
+    get:
+      operationId: getProfile
+      tags: [users]
+      summary: プロフィールを取得する
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Profile"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /coin_histories:
+    get:
+      operationId: getCoinHistories
+      tags: [coins]
+      summary: コイン履歴を取得する
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/LimitQuery"
+        - $ref: "#/components/parameters/OffsetQuery"
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CoinHistoriesPage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: opaque
+
+  parameters:
+    GachaIdPath:
+      name: gacha_id
+      in: path
+      required: true
+      schema:
+        type: integer
+        format: int32
+    LimitQuery:
+      name: limit
+      in: query
+      required: false
+      schema:
+        type: integer
+        format: int32
+        minimum: 1
+    CategoryQuery:
+      name: category
+      in: query
+      required: false
+      schema:
+        type: string
+    OffsetQuery:
+      name: offset
+      in: query
+      required: false
+      schema:
+        type: integer
+        format: int32
+        minimum: 0
+
+  responses:
+    BadRequest:
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Unauthorized:
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    NotFound:
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+  schemas:
+    Error:
+      type: object
+      properties:
+        message:
+          type: string
+      required: [message]
+
+    AuthSignUpRequest:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+      required: [email]
+
+    AuthSignInRequest:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+      required: [email]
+
+    AuthSignInResponse:
+      type: object
+      properties:
+        access_token:
+          type: string
+        email:
+          type: string
+          format: email
+      required: [access_token, email]
+
+    ListGachasResponse:
+      type: object
+      properties:
+        gachas:
+          type: array
+          items:
+            $ref: "#/components/schemas/GachaListItem"
+      required: [gachas]
+
+    GachaListItem:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int32
+        category_id:
+          type: integer
+          format: int32
+        category_name:
+          type: string
+        name:
+          type: string
+        draw_coin:
+          type: integer
+          format: int32
+        slots:
+          type: integer
+          format: int32
+        remaining_slots:
+          type: integer
+          format: int32
+        draw_count:
+          type: integer
+          format: int32
+        is_featured:
+          type: boolean
+        released_at:
+          type: string
+          format: date-time
+      required:
+        - id
+        - category_id
+        - category_name
+        - name
+        - draw_coin
+        - slots
+        - remaining_slots
+        - draw_count
+        - is_featured
+        - released_at
+
+    GachaGoods:
+      type: object
+      properties:
+        name:
+          type: string
+        coin:
+          type: integer
+          format: int32
+        prize:
+          type: string
+          enum: [S賞, A賞, B賞, C賞]
+        stock:
+          type: integer
+          format: int32
+      required: [name, coin, prize, stock]
+
+    GachaDetail:
+      type: object
+      properties:
+        category_id:
+          type: integer
+          format: int32
+        category_name:
+          type: string
+        name:
+          type: string
+        draw_coin:
+          type: integer
+          format: int32
+        prize_min_guarantee_coin:
+          type: integer
+          format: int32
+        slots:
+          type: integer
+          format: int32
+        remaining_slots:
+          type: integer
+          format: int32
+        is_featured:
+          type: boolean
+        goods:
+          type: array
+          items:
+            $ref: "#/components/schemas/GachaGoods"
+      required:
+        - category_id
+        - category_name
+        - name
+        - draw_coin
+        - prize_min_guarantee_coin
+        - slots
+        - remaining_slots
+        - is_featured
+        - goods
+
+    GachaDrawRequest:
+      type: object
+      required: [count]
+      properties:
+        count:
+          type: integer
+          format: int32
+          enum: [1, 10, 100]
+
+    GachaDrawBatchResult:
+      type: object
+      properties:
+        draw_count:
+          type: integer
+          format: int32
+        spent_coin:
+          type: integer
+          format: int32
+        gacha_results:
+          type: array
+          items:
+            $ref: "#/components/schemas/GachaDrawGoods"
+      required: [draw_count, spent_coin, gacha_results]
+
+    GachaDrawGoods:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int32
+        goods_name:
+          type: string
+        exchangeable_coin:
+          type: integer
+          format: int32
+        prize:
+          type: string
+          enum: [S賞, A賞, B賞, C賞]
+      required: [id, goods_name, exchangeable_coin, prize]
+
+    GachaResultItem:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int32
+        gacha_id:
+          type: integer
+          format: int32
+        gacha_name:
+          type: string
+        goods_name:
+          type: string
+        exchange_coin:
+          type: integer
+          format: int32
+        prize:
+          type: string
+        drawn_at:
+          type: string
+          format: date-time
+      required:
+        - id
+        - gacha_id
+        - gacha_name
+        - goods_name
+        - exchange_coin
+        - prize
+        - drawn_at
+
+    GachaResultsPage:
+      type: object
+      properties:
+        gacha_results:
+          type: array
+          items:
+            $ref: "#/components/schemas/GachaResultItem"
+        total_gacha_results_num:
+          type: integer
+          format: int32
+        limit:
+          type: integer
+          format: int32
+        offset:
+          type: integer
+          format: int32
+      required: [gacha_results, total_gacha_results_num, limit, offset]
+
+    GachaRefundRequest:
+      type: object
+      properties:
+        gacha_result_ids:
+          type: array
+          items:
+            type: integer
+            format: int32
+          minItems: 1
+      required: [gacha_result_ids]
+
+    ChargeRequest:
+      type: object
+      properties:
+        amount:
+          type: integer
+          format: int32
+          minimum: 1
+      required: [amount]
+
+    Profile:
+      type: object
+      properties:
+        email:
+          type: string
+        coin_balance:
+          type: integer
+          format: int32
+      required: [email, coin_balance]
+
+    CoinHistoryEvent:
+      type: string
+      enum: [charge, gacha_draw, goods_exchange]
+
+    CoinHistoryItem:
+      type: object
+      properties:
+        coin:
+          type: integer
+          format: int32
+        event:
+          $ref: "#/components/schemas/CoinHistoryEvent"
+        exchanged_at:
+          type: string
+          format: date-time
+      required: [coin, event, exchanged_at]
+
+    CoinHistoriesPage:
+      type: object
+      properties:
+        coin_histories:
+          type: array
+          items:
+            $ref: "#/components/schemas/CoinHistoryItem"
+        total_coin_histories_num:
+          type: integer
+          format: int32
+        limit:
+          type: integer
+          format: int32
+        offset:
+          type: integer
+          format: int32
+      required: [coin_histories, total_coin_histories_num, limit, offset]
