@@ -13,6 +13,10 @@ import (
 	"strings"
 	"time"
 
+	sqlxtrace "github.com/DataDog/dd-trace-go/contrib/jmoiron/sqlx/v2"
+	echotrace "github.com/DataDog/dd-trace-go/contrib/labstack/echo.v5/v2"
+	"github.com/DataDog/dd-trace-go/v2/ddtrace/tracer"
+	"github.com/DataDog/dd-trace-go/v2/profiler"
 	"github.com/jackc/pgx/v5/pgconn"
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/jmoiron/sqlx"
@@ -31,6 +35,11 @@ type env struct {
 	PostgresMaxIdleConns    int           `envconfig:"POSTGRES_MAX_IDLE_CONNS" required:"true"`
 	PostgresConnMaxLifetime time.Duration `envconfig:"POSTGRES_CONN_MAX_LIFETIME" required:"true"`
 	PostgresConnMaxIdleTime time.Duration `envconfig:"POSTGRES_CONN_MAX_IDLE_TIME" required:"true"`
+	DatadogTraceEnabled     bool          `envconfig:"DD_TRACE_ENABLED" required:"true"`
+	DatadogAgentHost        string        `envconfig:"DD_AGENT_HOST" required:"true"`
+	DatadogTraceAgentPort   string        `envconfig:"DD_TRACE_AGENT_PORT" required:"true"`
+	DatadogService          string        `envconfig:"DD_SERVICE" required:"true"`
+	DatadogDDEnv            string        `envconfig:"DD_ENV" required:"true"`
 	Env                     string        `envconfig:"ENV" required:"true"`
 }
 
@@ -43,6 +52,11 @@ func main() {
 		os.Exit(1)
 	}
 
+	tracer.Start()
+	defer tracer.Stop()
+	profiler.Start()
+	defer profiler.Stop()
+
 	dbURL := &url.URL{
 		Scheme: "postgres",
 		User:   url.UserPassword(envVal.PostgresUser, envVal.PostgresPassword),
@@ -54,7 +68,7 @@ func main() {
 	dbURL.RawQuery = q.Encode()
 
 	var err error
-	db, err = sqlx.Connect("pgx", dbURL.String())
+	db, err = sqlxtrace.Connect("pgx", dbURL.String())
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "failed to connect to postgres: %v\n", err)
 		os.Exit(1)
@@ -67,6 +81,7 @@ func main() {
 	db.SetConnMaxIdleTime(envVal.PostgresConnMaxIdleTime)
 
 	e := echo.New()
+	echotrace.Wrap(e)
 	e.Use(middleware.CORS("*"))
 
 	e.GET("/health", func(c *echo.Context) error {

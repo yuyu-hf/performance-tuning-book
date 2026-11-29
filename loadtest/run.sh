@@ -26,6 +26,10 @@ start_stack() {
   stop_stack
   docker compose -f compose.yaml up -d --wait postgres
   wait_pg "postgres://app:app@127.0.0.1:5432/app?sslmode=disable"
+  echo "Applying backend/db/ch04/datadog.sql..."
+  psql "postgres://app:app@127.0.0.1:5432/app?sslmode=disable" -v ON_ERROR_STOP=1 -f "$ROOT/backend/db/ch04/datadog.sql"
+  echo "Starting datadog-agent..."
+  docker compose -f compose.yaml up -d --wait datadog-agent
   echo "Building backend..."
   docker compose -f compose.yaml build backend
   docker compose -f compose.yaml up -d --no-deps --wait backend

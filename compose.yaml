@@ -8,9 +8,31 @@ services:
     command:
       - postgres
       - -c
-      - shared_preload_libraries=pg_stat_statements
+      - shared_preload_libraries=pg_stat_statements,auto_explain
       - -c
       - pg_stat_statements.track=all
+      - -c
+      - track_activity_query_size=4096
+      - -c
+      - "log_line_prefix=%m:%r:%u@%d:[%p]:%l:%e:%s:%v:%x:%c:%q%a:"
+      - -c
+      - auto_explain.log_format=json
+      - -c
+      - auto_explain.log_min_duration=1000
+      - -c
+      - auto_explain.log_analyze=on
+      - -c
+      - auto_explain.log_buffers=on
+      - -c
+      - auto_explain.log_timing=off
+      - -c
+      - auto_explain.log_triggers=on
+      - -c
+      - auto_explain.log_verbose=on
+      - -c
+      - auto_explain.log_nested_statements=on
+      - -c
+      - auto_explain.sample_rate=1
       - -c
       - shared_buffers=128MB
       - -c
@@ -35,6 +57,45 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
+    labels:
+      com.datadoghq.tags.service: postgres
+      com.datadoghq.tags.env: local
+      com.datadoghq.ad.check_names: '["postgres"]'
+      com.datadoghq.ad.init_configs: '[{}]'
+      com.datadoghq.ad.instances: |
+        [
+          {
+            "dbm": true,
+            "host": "%%host%%",
+            "port": 5432,
+            "username": "%%env_POSTGRES_USER%%",
+            "password": "%%env_POSTGRES_PASSWORD%%",
+            "dbname": "app",
+            "collect_activity_metrics": true,
+            "max_relations": 64,
+            "relations": [
+              {
+                "relation_regex": ".*",
+                "schemas": ["public"],
+                "relkind": ["r", "p"]
+              }
+            ]
+          }
+        ]
+      com.datadoghq.ad.logs: |
+        [
+          {
+            "source": "postgresql",
+            "service": "postgres",
+            "log_processing_rules": [
+              {
+                "type": "multi_line",
+                "name": "new_log_start_with_date",
+                "pattern": "\\d{4}-(0?[1-9]|1[012])-(0?[1-9]|[12][0-9]|3[01])"
+              }
+            ]
+          }
+        ]
 
   backend:
     cpus: "0.5"
@@ -56,10 +117,23 @@ services:
       POSTGRES_MAX_IDLE_CONNS: 10
       POSTGRES_CONN_MAX_LIFETIME: 30m
       POSTGRES_CONN_MAX_IDLE_TIME: 5m
+      DD_TRACE_ENABLED: true
+      DD_AGENT_HOST: datadog-agent
+      DD_TRACE_AGENT_PORT: 8126
+      DD_SERVICE: gacha-station
       ENV: local
+      DD_ENV: local
+      DD_VERSION: dev
+      DD_LOGS_INJECTION: true
+      DD_TAGS: gacha-station
+    labels:
+      com.datadoghq.tags.service: backend
+      com.datadoghq.tags.env: local
     depends_on:
       postgres:
         condition: service_healthy
+      datadog-agent:
+        condition: service_started
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/health"]
       interval: 10s
@@ -67,18 +141,43 @@ services:
       retries: 3
       start_period: 5s
 
-  frontend:
-    cpus: "1.0"
-    mem_limit: 1g
-    build:
-      context: ./frontend
-      dockerfile: Dockerfile
-    ports:
-      - "5173:5173"
+  # frontend:
+  #   cpus: "1.0"
+  #   mem_limit: 1g
+  #   build:
+  #     context: ./frontend
+  #     dockerfile: Dockerfile
+  #   ports:
+  #     - "5173:5173"
+  #   environment:
+  #     VITE_API_BASE_URL: http://localhost:8080
+  #   depends_on:
+  #     backend:
+  #       condition: service_healthy
+
+  datadog-agent:
+    image: gcr.io/datadoghq/agent:7.64.1
+    cgroup: host
+    pid: host
+    cpus: "0.5"
+    mem_limit: 512m
+    env_file:
+      - .env
     environment:
-      VITE_API_BASE_URL: http://localhost:8080
+      DD_APM_NON_LOCAL_TRAFFIC: true
+      DD_LOGS_ENABLED: true
+      DD_LOGS_CONFIG_CONTAINER_COLLECT_ALL: true
+      DD_DOGSTATSD_NON_LOCAL_TRAFFIC: true
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      DD_PROCFS_PATH: /host/proc
+      DD_CONTAINER_CGROUP_ROOT: /host/sys/fs/cgroup
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /proc/:/host/proc/:ro
+      - /sys/fs/cgroup/:/host/sys/fs/cgroup:ro
     depends_on:
-      backend:
+      postgres:
         condition: service_healthy
 
 volumes:
