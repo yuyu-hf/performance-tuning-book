@@ -5,11 +5,13 @@ go 1.27.1
 require (
 	github.com/DataDog/dd-trace-go/contrib/jmoiron/sqlx/v2 v2.11.2
 	github.com/DataDog/dd-trace-go/contrib/labstack/echo.v5/v2 v2.11.2
+	github.com/DataDog/dd-trace-go/contrib/redis/go-redis.v9/v2 v2.11.2
 	github.com/DataDog/dd-trace-go/v2 v2.11.2
 	github.com/jackc/pgx/v5 v5.11.0
 	github.com/jmoiron/sqlx v1.4.0
 	github.com/kelseyhightower/envconfig v1.4.0
 	github.com/labstack/echo/v5 v5.4.7
+	github.com/redis/go-redis/v9 v9.17.2
 )
 
 require (
@@ -33,6 +35,7 @@ require (
 	github.com/cenkalti/backoff/v5 v5.0.3 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/cihub/seelog v0.0.0-20170130134532-f561c5e57575 // indirect
+	github.com/dgryski/go-rendezvous v0.0.0-20200823014737-9f7001d12a5f // indirect
 	github.com/dustin/go-humanize v1.0.1 // indirect
 	github.com/ebitengine/purego v0.10.0 // indirect
 	github.com/go-ole/go-ole v1.3.0 // indirect

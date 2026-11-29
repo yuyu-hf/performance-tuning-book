@@ -97,6 +97,21 @@ services:
           }
         ]
 
+  redis:
+    cpus: "0.25"
+    mem_limit: 256m
+    image: redis:8-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    labels:
+      com.datadoghq.tags.service: redis
+      com.datadoghq.tags.env: local
+
   backend:
     cpus: "0.5"
     mem_limit: 512m
@@ -117,6 +132,8 @@ services:
       POSTGRES_MAX_IDLE_CONNS: 10
       POSTGRES_CONN_MAX_LIFETIME: 30m
       POSTGRES_CONN_MAX_IDLE_TIME: 5m
+      REDIS_HOST: host.docker.internal
+      REDIS_PORT: 6379
       DD_TRACE_ENABLED: true
       DD_AGENT_HOST: datadog-agent
       DD_TRACE_AGENT_PORT: 8126
@@ -131,6 +148,8 @@ services:
       com.datadoghq.tags.env: local
     depends_on:
       postgres:
+        condition: service_healthy
+      redis:
         condition: service_healthy
       datadog-agent:
         condition: service_started

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -15,6 +16,7 @@ import (
 
 	sqlxtrace "github.com/DataDog/dd-trace-go/contrib/jmoiron/sqlx/v2"
 	echotrace "github.com/DataDog/dd-trace-go/contrib/labstack/echo.v5/v2"
+	redistrace "github.com/DataDog/dd-trace-go/contrib/redis/go-redis.v9/v2"
 	"github.com/DataDog/dd-trace-go/v2/ddtrace/tracer"
 	"github.com/DataDog/dd-trace-go/v2/profiler"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -23,6 +25,7 @@ import (
 	"github.com/kelseyhightower/envconfig"
 	"github.com/labstack/echo/v5"
 	"github.com/labstack/echo/v5/middleware"
+	"github.com/redis/go-redis/v9"
 )
 
 type env struct {
@@ -35,6 +38,8 @@ type env struct {
 	PostgresMaxIdleConns    int           `envconfig:"POSTGRES_MAX_IDLE_CONNS" required:"true"`
 	PostgresConnMaxLifetime time.Duration `envconfig:"POSTGRES_CONN_MAX_LIFETIME" required:"true"`
 	PostgresConnMaxIdleTime time.Duration `envconfig:"POSTGRES_CONN_MAX_IDLE_TIME" required:"true"`
+	RedisHost               string        `envconfig:"REDIS_HOST" required:"true"`
+	RedisPort               string        `envconfig:"REDIS_PORT" required:"true"`
 	DatadogTraceEnabled     bool          `envconfig:"DD_TRACE_ENABLED" required:"true"`
 	DatadogAgentHost        string        `envconfig:"DD_AGENT_HOST" required:"true"`
 	DatadogTraceAgentPort   string        `envconfig:"DD_TRACE_AGENT_PORT" required:"true"`
@@ -43,7 +48,10 @@ type env struct {
 	Env                     string        `envconfig:"ENV" required:"true"`
 }
 
-var db *sqlx.DB
+var (
+	db          *sqlx.DB
+	redisClient redis.UniversalClient
+)
 
 func main() {
 	var envVal env
@@ -79,6 +87,15 @@ func main() {
 	db.SetMaxIdleConns(envVal.PostgresMaxIdleConns)
 	db.SetConnMaxLifetime(envVal.PostgresConnMaxLifetime)
 	db.SetConnMaxIdleTime(envVal.PostgresConnMaxIdleTime)
+
+	redisClient = redistrace.NewClient(&redis.Options{
+		Addr: net.JoinHostPort(envVal.RedisHost, envVal.RedisPort),
+	})
+	if err := redisClient.Ping(context.Background()).Err(); err != nil {
+		fmt.Fprintf(os.Stderr, "failed to connect to redis: %v\n", err)
+		os.Exit(1)
+	}
+	defer redisClient.Close()
 
 	e := echo.New()
 	echotrace.Wrap(e)
@@ -233,6 +250,23 @@ func GetGachas(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusBadRequest, "bad request")
 	}
 
+	cacheKey := "gachas:list"
+	if reqQuery.Category != nil {
+		cacheKey = "gachas:list:" + *reqQuery.Category
+	}
+	cached, err := redisClient.Get(ctx, cacheKey).Bytes()
+	if errors.Is(err, redis.Nil) {
+	} else if err != nil {
+		fmt.Fprintf(os.Stderr, "gachas cache get: %v\n", err)
+	} else {
+		var body getGachasHTTPResponseBody
+		if err := json.Unmarshal(cached, &body); err != nil {
+			fmt.Fprintf(os.Stderr, "gachas cache decode: %v\n", err)
+		} else {
+			return c.JSON(http.StatusOK, body)
+		}
+	}
+
 	rows := make([]dbRowForGetGachas, 0)
 	if err := db.SelectContext(ctx, &rows, `
 		SELECT
@@ -286,7 +320,18 @@ func GetGachas(c *echo.Context) error {
 		}
 	}
 
-	return c.JSON(http.StatusOK, getGachasHTTPResponseBody{Gachas: gachas})
+	res := getGachasHTTPResponseBody{Gachas: gachas}
+	payload, err := json.Marshal(res)
+	if err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, "internal server error")
+	}
+	if err := redisClient.SetArgs(ctx, cacheKey, payload, redis.SetArgs{
+		Mode: "NX",
+		TTL:  10 * time.Second,
+	}).Err(); err != nil && !errors.Is(err, redis.Nil) {
+		fmt.Fprintf(os.Stderr, "gachas cache set: %v\n", err)
+	}
+	return c.JSON(http.StatusOK, res)
 }
 
 type goodsElemForGetGachaHTTPResponseBody struct {
@@ -337,6 +382,20 @@ func GetGacha(c *echo.Context) error {
 	}
 	gachaID := reqPath.GachaID
 
+	cacheKey := fmt.Sprintf("gachas:%d", gachaID)
+	cached, err := redisClient.Get(ctx, cacheKey).Bytes()
+	if errors.Is(err, redis.Nil) {
+	} else if err != nil {
+		fmt.Fprintf(os.Stderr, "gacha cache get: %v\n", err)
+	} else {
+		var body getGachaHTTPResponseBody
+		if err := json.Unmarshal(cached, &body); err != nil {
+			fmt.Fprintf(os.Stderr, "gacha cache decode: %v\n", err)
+		} else {
+			return c.JSON(http.StatusOK, body)
+		}
+	}
+
 	var gacha dbRow1ForGetGacha
 	if err := db.GetContext(ctx, &gacha, `
 		SELECT
@@ -365,24 +424,47 @@ func GetGacha(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusInternalServerError, "internal server error")
 	}
 
-	goods := make([]gachaGoodsDBRowForGetGacha, 0)
-	if err := db.SelectContext(ctx, &goods, `
-		SELECT
-			goods.name AS goods_name,
-			gacha_goods.exchangeable_coin,
-			prizes.name AS prize_name,
-			COUNT(*)::int AS stock
-		FROM gacha_goods
-		INNER JOIN goods ON goods.id = gacha_goods.goods_id
-		INNER JOIN prizes ON prizes.id = gacha_goods.prize_id
-		WHERE gacha_goods.gacha_id = $1
-		GROUP BY
-			goods.id,
-			goods.name,
-			gacha_goods.exchangeable_coin,
-			prizes.id
-	`, gachaID); err != nil {
-		return echo.NewHTTPError(http.StatusInternalServerError, "internal server error")
+	goodsCacheKey := fmt.Sprintf("gachas:%d:goods", gachaID)
+	var goods []gachaGoodsDBRowForGetGacha
+	cachedGoods, err := redisClient.Get(ctx, goodsCacheKey).Bytes()
+	if errors.Is(err, redis.Nil) {
+		goods = nil
+	} else if err != nil {
+		fmt.Fprintf(os.Stderr, "gacha goods cache get: %v\n", err)
+	} else if err := json.Unmarshal(cachedGoods, &goods); err != nil {
+		fmt.Fprintf(os.Stderr, "gacha goods cache decode: %v\n", err)
+		goods = nil
+	}
+	if goods == nil {
+		goods = make([]gachaGoodsDBRowForGetGacha, 0)
+		if err := db.SelectContext(ctx, &goods, `
+			SELECT
+				goods.name AS goods_name,
+				gacha_goods.exchangeable_coin,
+				prizes.name AS prize_name,
+				COUNT(*)::int AS stock
+			FROM gacha_goods
+			INNER JOIN goods ON goods.id = gacha_goods.goods_id
+			INNER JOIN prizes ON prizes.id = gacha_goods.prize_id
+			WHERE gacha_goods.gacha_id = $1
+			GROUP BY
+				goods.id,
+				goods.name,
+				gacha_goods.exchangeable_coin,
+				prizes.id
+		`, gachaID); err != nil {
+			return echo.NewHTTPError(http.StatusInternalServerError, "internal server error")
+		}
+		goodsPayload, err := json.Marshal(goods)
+		if err != nil {
+			return echo.NewHTTPError(http.StatusInternalServerError, "internal server error")
+		}
+		if err := redisClient.SetArgs(ctx, goodsCacheKey, goodsPayload, redis.SetArgs{
+			Mode: "NX",
+			TTL:  5 * time.Minute,
+		}).Err(); err != nil && !errors.Is(err, redis.Nil) {
+			fmt.Fprintf(os.Stderr, "gacha goods cache set: %v\n", err)
+		}
 	}
 
 	var prizeMinGuaranteeCoin int
@@ -404,7 +486,7 @@ func GetGacha(c *echo.Context) error {
 		}
 	}
 
-	return c.JSON(http.StatusOK, getGachaHTTPResponseBody{
+	res := getGachaHTTPResponseBody{
 		CategoryID:            gacha.GachaCategoryID,
 		CategoryName:          gacha.GachaCategoryName,
 		Name:                  gacha.Name,
@@ -414,7 +496,18 @@ func GetGacha(c *echo.Context) error {
 		RemainingSlots:        gacha.Slots - drawCount,
 		IsFeatured:            gacha.IsFeatured,
 		Goods:                 goodsForHTTPResponseBody,
-	})
+	}
+	payload, err := json.Marshal(res)
+	if err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, "internal server error")
+	}
+	if err := redisClient.SetArgs(ctx, cacheKey, payload, redis.SetArgs{
+		Mode: "NX",
+		TTL:  10 * time.Second,
+	}).Err(); err != nil && !errors.Is(err, redis.Nil) {
+		fmt.Fprintf(os.Stderr, "gacha cache set: %v\n", err)
+	}
+	return c.JSON(http.StatusOK, res)
 }
 
 type postGachaStartHTTPRequestPathParameter struct {
