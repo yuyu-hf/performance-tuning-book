@@ -43,6 +43,14 @@ services:
       - maintenance_work_mem=64MB
       - -c
       - effective_cache_size=384MB
+      - -c
+      - wal_level=replica
+      - -c
+      - max_wal_senders=10
+      - -c
+      - max_replication_slots=10
+      - -c
+      - hot_standby=on
     environment:
       POSTGRES_USER: app
       POSTGRES_PASSWORD: app
@@ -52,6 +60,7 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql
       - ./backend/db/schema.sql:/docker-entrypoint-initdb.d/schema.sql:ro
+      - ./backend/db/replica/01-create-replicator.sh:/docker-entrypoint-initdb.d/01-create-replicator.sh:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U app -d app"]
       interval: 5s
@@ -97,6 +106,57 @@ services:
           }
         ]
 
+  postgres-replica:
+    cpus: "1.0"
+    mem_limit: 1g
+    image: postgres:18
+    entrypoint: ["/bin/bash", "/usr/local/bin/start-standby.sh"]
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: app
+      PGPASSWORD: replicator
+      PGDATA: /var/lib/postgresql/18/docker
+    ports:
+      - "5435:5432"
+    volumes:
+      - postgres_replica_data:/var/lib/postgresql
+      - ./backend/db/replica/start-standby.sh:/usr/local/bin/start-standby.sh:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d app && psql -U app -d app -tAc 'SELECT pg_is_in_recovery()' | grep -q t"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+    labels:
+      com.datadoghq.tags.service: postgres-replica
+      com.datadoghq.tags.env: local
+      com.datadoghq.ad.check_names: '["postgres"]'
+      com.datadoghq.ad.init_configs: '[{}]'
+      com.datadoghq.ad.instances: |
+        [
+          {
+            "dbm": true,
+            "host": "%%host%%",
+            "port": 5432,
+            "username": "%%env_POSTGRES_USER%%",
+            "password": "%%env_POSTGRES_PASSWORD%%",
+            "dbname": "app",
+            "collect_activity_metrics": true,
+            "max_relations": 64,
+            "relations": [
+              {
+                "relation_regex": ".*",
+                "schemas": ["public"],
+                "relkind": ["r", "p"]
+              }
+            ]
+          }
+        ]
+
   redis:
     cpus: "0.25"
     mem_limit: 256m
@@ -125,6 +185,8 @@ services:
     environment:
       POSTGRES_HOST: host.docker.internal
       POSTGRES_PORT: 5432
+      POSTGRES_REPLICA_HOST: host.docker.internal
+      POSTGRES_REPLICA_PORT: 5435
       POSTGRES_USER: app
       POSTGRES_PASSWORD: app
       POSTGRES_DB: app
@@ -148,6 +210,8 @@ services:
       com.datadoghq.tags.env: local
     depends_on:
       postgres:
+        condition: service_healthy
+      postgres-replica:
         condition: service_healthy
       redis:
         condition: service_healthy
@@ -201,3 +265,4 @@ services:
 
 volumes:
   postgres_data:
+  postgres_replica_data:

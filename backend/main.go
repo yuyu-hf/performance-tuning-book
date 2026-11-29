@@ -38,6 +38,8 @@ type env struct {
 	PostgresMaxIdleConns    int           `envconfig:"POSTGRES_MAX_IDLE_CONNS" required:"true"`
 	PostgresConnMaxLifetime time.Duration `envconfig:"POSTGRES_CONN_MAX_LIFETIME" required:"true"`
 	PostgresConnMaxIdleTime time.Duration `envconfig:"POSTGRES_CONN_MAX_IDLE_TIME" required:"true"`
+	PostgresReplicaHost     string        `envconfig:"POSTGRES_REPLICA_HOST" required:"true"`
+	PostgresReplicaPort     string        `envconfig:"POSTGRES_REPLICA_PORT" required:"true"`
 	RedisHost               string        `envconfig:"REDIS_HOST" required:"true"`
 	RedisPort               string        `envconfig:"REDIS_PORT" required:"true"`
 	DatadogTraceEnabled     bool          `envconfig:"DD_TRACE_ENABLED" required:"true"`
@@ -50,6 +52,7 @@ type env struct {
 
 var (
 	db          *sqlx.DB
+	dbReplica   *sqlx.DB
 	redisClient redis.UniversalClient
 )
 
@@ -87,6 +90,32 @@ func main() {
 	db.SetMaxIdleConns(envVal.PostgresMaxIdleConns)
 	db.SetConnMaxLifetime(envVal.PostgresConnMaxLifetime)
 	db.SetConnMaxIdleTime(envVal.PostgresConnMaxIdleTime)
+
+	replicaURL := &url.URL{
+		Scheme: "postgres",
+		User:   url.UserPassword(envVal.PostgresUser, envVal.PostgresPassword),
+		Host:   net.JoinHostPort(envVal.PostgresReplicaHost, envVal.PostgresReplicaPort),
+		Path:   "/" + envVal.PostgresDB,
+	}
+	rq := replicaURL.Query()
+	if envVal.Env == "local" {
+		rq.Set("sslmode", "disable")
+	} else {
+		rq.Set("sslmode", "require")
+	}
+	replicaURL.RawQuery = rq.Encode()
+
+	dbReplica, err = sqlxtrace.Connect("pgx", replicaURL.String())
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "failed to connect to postgres replica: %v\n", err)
+		os.Exit(1)
+	}
+	defer dbReplica.Close()
+
+	dbReplica.SetMaxOpenConns(envVal.PostgresMaxOpenConns)
+	dbReplica.SetMaxIdleConns(envVal.PostgresMaxIdleConns)
+	dbReplica.SetConnMaxLifetime(envVal.PostgresConnMaxLifetime)
+	dbReplica.SetConnMaxIdleTime(envVal.PostgresConnMaxIdleTime)
 
 	redisClient = redistrace.NewClient(&redis.Options{
 		Addr: net.JoinHostPort(envVal.RedisHost, envVal.RedisPort),
@@ -268,7 +297,7 @@ func GetGachas(c *echo.Context) error {
 	}
 
 	rows := make([]dbRowForGetGachas, 0)
-	if err := db.SelectContext(ctx, &rows, `
+	if err := dbReplica.SelectContext(ctx, &rows, `
 		SELECT
 			g.id,
 			g.category_id,
@@ -289,7 +318,7 @@ func GetGachas(c *echo.Context) error {
 	gachas := make([]gachaForGetGachasHTTPResponseBody, len(rows))
 	for i, row := range rows {
 		var categoryName string
-		if err := db.GetContext(ctx, &categoryName, `
+		if err := dbReplica.GetContext(ctx, &categoryName, `
 			SELECT name
 			FROM gacha_categories
 			WHERE id = $1
@@ -298,7 +327,7 @@ func GetGachas(c *echo.Context) error {
 		}
 
 		var drawCount int
-		if err := db.GetContext(ctx, &drawCount, `
+		if err := dbReplica.GetContext(ctx, &drawCount, `
 			SELECT COUNT(*)::int
 			FROM gacha_results
 			WHERE gacha_id = $1
@@ -397,7 +426,7 @@ func GetGacha(c *echo.Context) error {
 	}
 
 	var gacha dbRow1ForGetGacha
-	if err := db.GetContext(ctx, &gacha, `
+	if err := dbReplica.GetContext(ctx, &gacha, `
 		SELECT
 			g.category_id,
 			gacha_categories.name AS gacha_category_name,
@@ -416,7 +445,7 @@ func GetGacha(c *echo.Context) error {
 	}
 
 	var drawCount int
-	if err := db.GetContext(ctx, &drawCount, `
+	if err := dbReplica.GetContext(ctx, &drawCount, `
 		SELECT COUNT(*)::int
 		FROM gacha_results
 		WHERE gacha_id = $1
@@ -437,7 +466,7 @@ func GetGacha(c *echo.Context) error {
 	}
 	if goods == nil {
 		goods = make([]gachaGoodsDBRowForGetGacha, 0)
-		if err := db.SelectContext(ctx, &goods, `
+		if err := dbReplica.SelectContext(ctx, &goods, `
 			SELECT
 				goods.name AS goods_name,
 				gacha_goods.exchangeable_coin,
@@ -468,7 +497,7 @@ func GetGacha(c *echo.Context) error {
 	}
 
 	var prizeMinGuaranteeCoin int
-	if err := db.GetContext(ctx, &prizeMinGuaranteeCoin, `
+	if err := dbReplica.GetContext(ctx, &prizeMinGuaranteeCoin, `
 		SELECT MIN(exchangeable_coin)
 		FROM gacha_goods
 		WHERE gacha_id = $1
@@ -763,7 +792,7 @@ func GetGachaResults(c *echo.Context) error {
 	}
 
 	var totalGachaResultsNum int
-	if err := db.GetContext(ctx, &totalGachaResultsNum, `
+	if err := dbReplica.GetContext(ctx, &totalGachaResultsNum, `
 		SELECT COUNT(*)::int
 		FROM gacha_results
 		WHERE user_id = $1 AND exchanged_at IS NULL
@@ -772,7 +801,7 @@ func GetGachaResults(c *echo.Context) error {
 	}
 
 	rows := make([]dbRowForGetGachaResults, 0)
-	if err := db.SelectContext(ctx, &rows, `
+	if err := dbReplica.SelectContext(ctx, &rows, `
 		SELECT
 			gacha_results.id,
 			gacha_results.gacha_id,
@@ -1075,7 +1104,7 @@ func GetCoinHistories(c *echo.Context) error {
 	}
 
 	var totalCoinHistoriesNum int
-	if err := db.GetContext(ctx, &totalCoinHistoriesNum, `
+	if err := dbReplica.GetContext(ctx, &totalCoinHistoriesNum, `
 		SELECT COUNT(*)::int
 		FROM (
 			SELECT ch.id, ch.coin, ch.event, ch.exchanged_at
@@ -1101,7 +1130,7 @@ func GetCoinHistories(c *echo.Context) error {
 	}
 
 	rows := make([]dbRowForGetCoinHistories, 0)
-	if err := db.SelectContext(ctx, &rows, `
+	if err := dbReplica.SelectContext(ctx, &rows, `
 		SELECT coin, event, exchanged_at
 		FROM (
 			SELECT ch.id, ch.coin, ch.event, ch.exchanged_at

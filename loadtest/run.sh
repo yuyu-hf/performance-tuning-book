@@ -28,6 +28,8 @@ start_stack() {
   wait_pg "postgres://app:app@127.0.0.1:5432/app?sslmode=disable"
   echo "Applying backend/db/ch04/datadog.sql..."
   psql "postgres://app:app@127.0.0.1:5432/app?sslmode=disable" -v ON_ERROR_STOP=1 -f "$ROOT/backend/db/ch04/datadog.sql"
+  echo "Starting postgres-replica..."
+  docker compose -f compose.yaml up -d --wait postgres-replica
   echo "Starting datadog-agent..."
   docker compose -f compose.yaml up -d --wait datadog-agent
   echo "Starting redis..."
@@ -63,6 +65,22 @@ psql "postgres://app:app@127.0.0.1:5432/app?sslmode=disable" -v ON_ERROR_STOP=1 
 
 echo "Applying backend/db/ch04/create_user_coins.sql..."
 psql "postgres://app:app@127.0.0.1:5432/app?sslmode=disable" -v ON_ERROR_STOP=1 -f "$ROOT/backend/db/ch04/create_user_coins.sql"
+
+echo "Waiting for replica to catch up..."
+caught_up=0
+for _ in $(seq 1 120); do
+  primary_lsn="$(psql "postgres://app:app@127.0.0.1:5432/app?sslmode=disable" -Atc "SELECT pg_current_wal_lsn()")"
+  replay_lsn="$(psql "postgres://app:app@127.0.0.1:5435/app?sslmode=disable" -Atc "SELECT pg_last_wal_replay_lsn()")"
+  if [[ -n "$primary_lsn" && "$primary_lsn" == "$replay_lsn" ]]; then
+    caught_up=1
+    break
+  fi
+  sleep 1
+done
+if [[ "$caught_up" -ne 1 ]]; then
+  echo "replica did not catch up" >&2
+  exit 1
+fi
 
 echo "Running k6..."
 "$DIR/run_only_loadtest.sh"
