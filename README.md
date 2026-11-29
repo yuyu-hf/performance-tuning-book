@@ -40,6 +40,18 @@ $ ./loadtest/run_only_loadtest.sh
 
 結果は `loadtest/results/` に出力されます。
 
+## 4章の各ブランチの変更差分
+
+- [add-datadog](https://github.com/yuyu-hf/performance-tuning-book/compare/main...add-datadog)
+- [ch04-step1](https://github.com/yuyu-hf/performance-tuning-book/compare/add-datadog...ch04-step1)
+- [ch04-step2](https://github.com/yuyu-hf/performance-tuning-book/compare/ch04-step1...ch04-step2)
+- [ch04-step3](https://github.com/yuyu-hf/performance-tuning-book/compare/ch04-step2...ch04-step3)
+- [ch04-step4](https://github.com/yuyu-hf/performance-tuning-book/compare/ch04-step3...ch04-step4)
+- [ch04-step5](https://github.com/yuyu-hf/performance-tuning-book/compare/ch04-step4...ch04-step5)
+- [ch04-step6](https://github.com/yuyu-hf/performance-tuning-book/compare/ch04-step5...ch04-step6)
+- [ch04-step7](https://github.com/yuyu-hf/performance-tuning-book/compare/ch04-step6...ch04-step7)
+- [ch04-step8](https://github.com/yuyu-hf/performance-tuning-book/compare/ch04-step7...ch04-step8)
+
 ## License
 
 [MIT](./LICENSE)
