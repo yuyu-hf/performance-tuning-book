@@ -20,6 +20,14 @@
 - Python 3.9.6
 - psql 17.11
 
+### Linux
+
+- AWS EC2 c7i.2xlarge
+- Ubuntu 26.04.1 LTS(ami-0f74546daf2b007ac)
+- Docker 29.1.3
+- Python 3.14.4
+- psql 18.6
+
 ## Webアプリケーションを立ち上げる
 
 ```sh
