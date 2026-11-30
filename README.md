@@ -6,10 +6,19 @@
 
 ## Requirement
 
-- Git
 - Docker
 - Python 3
 - psql
+
+## 動作確認した環境
+
+### macOS
+
+- MacBook Pro 14inch M5 Max 64GB
+- macOS 27.2.1
+- Docker 29.9.1
+- Python 3.9.6
+- psql 17.11
 
 ## Webアプリケーションを立ち上げる
 
