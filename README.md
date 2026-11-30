@@ -2,6 +2,8 @@
 
 [技術書典21](https://techbookfest.org/event/tbf21)で販売する同人誌「いっぬのパフォーマンスチューニング本」で使うサンプルアプリケーションを管理するリポジトリです。
 
+[技術書典21の販売ページ](https://techbookfest.org/product/faxfNJfyqW6VLNXEANcpmh)
+
 ## Requirement
 
 - Git
